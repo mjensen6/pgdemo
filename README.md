@@ -2,7 +2,7 @@
 
 Learn modern PostgreSQL 19 in your terminal, one minute at a time. Each lesson runs a few real commands, shows you what changed, and ends with a small challenge you solve yourself.
 
-All you need is Docker. Everything else, including Postgres, runs inside the course's own container and never touches anything already on your machine.
+All you need is Docker or Podman. Everything else, including Postgres, runs inside the course's own container and never touches anything already on your machine.
 
 ## Start
 
@@ -12,11 +12,22 @@ cd pgdemo
 ./pgdemo
 ```
 
-The first run checks Docker, downloads the course image (about 300 MB, once), and opens lesson 1. Run `./pgdemo` again any time to pick up where you left off.
+The first run checks Docker or Podman, downloads the course image (about 300 MB, once), and opens lesson 1. Run `./pgdemo` again any time to pick up where you left off.
 
 The image is the one CI built and tested from the same code, for x86-64 and ARM, including Apple Silicon. If you change the Dockerfile or the player, `pgdemo` builds the image locally instead, which takes a few minutes. `PGDEMO_BUILD=1 ./pgdemo setup` always builds locally.
 
-Tested on Linux. If you try it on macOS or anywhere else, please open an issue and say how it went.
+### Podman
+
+If Docker isn't running, pgdemo uses Podman. On a Mac:
+
+```bash
+brew install podman docker-compose
+podman machine init && podman machine start
+```
+
+Then `./pgdemo` as above. Podman runs containers inside its machine, which can only see your home folder, so clone pgdemo somewhere under it. To pick an engine when you have both, set `PGDEMO_ENGINE=podman` or `PGDEMO_ENGINE=docker`. `pgdemo doctor` says which one it's using.
+
+Tested on Linux with Docker and Podman. If you try it on macOS or anywhere else, please open an issue and say how it went.
 
 ## The screen
 
