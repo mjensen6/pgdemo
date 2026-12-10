@@ -50,6 +50,31 @@ jobs:
           docker tag pgdemo:latest "$tag"
           docker push "$tag"
 
+  # The same launcher on Podman, as on work laptops that don't allow Docker.
+  podman:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Podman's Docker-compatible socket
+        run: |
+          podman --version
+          systemctl --user start podman.socket
+          # podman compose hands off to Docker Compose, which the runner has as a plugin.
+          echo "PODMAN_COMPOSE_PROVIDER=$(ls /usr/libexec/docker/cli-plugins/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Set up, run a lesson, and check it with Podman
+        env:
+          PGDEMO_ENGINE: podman
+        run: |
+          ./pgdemo setup
+          ./pgdemo doctor
+          ./pgdemo 1 run
+          # Podman 4.9 on this runner can stop the container but then fails to
+          # clean up its rootless network (permission denied, from AppArmor).
+          # What matters is that the database stopped.
+          ./pgdemo stop || echo "pgdemo stop reported an error; checking the container"
+          podman ps -a
+          [[ -z $(podman ps -q --filter name=pgdemo-db-1) ]] || { echo "the database is still running"; exit 1; }
+
   # Join the two into one multi-architecture image, only once both passed.
   publish:
     needs: test

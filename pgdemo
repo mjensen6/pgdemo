@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pgdemo: learn modern PostgreSQL in one-minute lessons.
 #
-# This launcher only deals with your computer and Docker. Everything else
+# This launcher only deals with your computer and Docker or Podman. Everything else
 # (lessons, progress, the screen layout) runs inside the course container.
 # Run `pgdemo help` for every command.
 set -euo pipefail
@@ -22,38 +22,94 @@ ask()  { # ask "Question?" default(y|n)
   reply=${reply:-$2}; [[ $reply == [yY]* ]]
 }
 
-# --- Docker -----------------------------------------------------------------
+# --- Container engine (Docker or Podman) -----------------------------------
+
+# Docker if it's running, otherwise Podman if it's installed.
+# PGDEMO_ENGINE=docker or PGDEMO_ENGINE=podman picks one.
+engine=${PGDEMO_ENGINE:-}
+pick_engine() {
+  if [[ -n $engine ]]; then
+    command -v "$engine" >/dev/null || die "PGDEMO_ENGINE is $engine, but $engine isn't installed."
+  elif command -v docker >/dev/null && docker info >/dev/null 2>&1; then engine=docker
+  elif command -v podman >/dev/null; then engine=podman
+  elif command -v docker >/dev/null; then engine=docker
+  fi
+  # podman compose hands off to docker-compose and announces it every time.
+  if [[ $engine == podman ]]; then export PODMAN_COMPOSE_WARNING_LOGS=false; fi
+  return 0
+}
+Engine() { [[ $engine == podman ]] && echo Podman || echo Docker; }
 
 use_sg=
-docker_() {
+engine_() {
   if [[ -n $use_sg ]]; then sg docker -c "$(printf '%q ' docker "$@")"
-  else docker "$@"; fi
+  else "$engine" "$@"; fi
 }
-compose() { docker_ compose "$@"; }
+compose() { engine_ compose "$@"; }
 
 install_hint() {
   case $(uname -s) in
-    Darwin) say "brew install --cask docker   (then open Docker from Applications)" ;;
-    Linux)  say "curl -fsSL https://get.docker.com | sh" ;;
-    *)      say "See https://docs.docker.com/get-docker/" ;;
+    Darwin) say "brew install podman docker-compose && podman machine init && podman machine start
+  (or Docker Desktop: brew install --cask docker)" ;;
+    Linux)  say "curl -fsSL https://get.docker.com | sh   (or install podman and docker-compose)" ;;
+    *)      say "See https://docs.docker.com/get-docker/ or https://podman.io/docs/installation" ;;
   esac
 }
 
-check_docker() {
-  if ! command -v docker >/dev/null; then
-    say "pgdemo runs everything inside Docker, and Docker isn't installed yet."
+# How to start the engine when it's installed but not running.
+start_hint() {
+  if [[ $engine == podman ]]; then
+    if [[ $(uname -s) == Linux ]]; then
+      say "Podman is installed but can't run containers. podman info says why."
+    elif [[ -z $(podman machine list --format '{{.Name}}' 2>/dev/null) ]]; then
+      say "Podman needs a machine to run containers in. Create and start one with:
+  podman machine init && podman machine start"
+    else
+      say "Podman's machine isn't running. Start it with:
+  podman machine start"
+    fi
+  else
+    case $(uname -s) in
+      Darwin) say "Docker is installed but not running. Open Docker from Applications, wait for it to start, then run pgdemo again." ;;
+      *)      say "Docker is installed but not running. Start it with:
+  sudo systemctl start docker" ;;
+    esac
+  fi
+}
+
+compose_hint() {
+  case $(uname -s) in
+    Darwin) say "brew install docker-compose" ;;
+    *)      say "Install docker-compose (or podman-compose) with your package manager." ;;
+  esac
+}
+
+check_engine() {
+  pick_engine
+  if [[ -z $engine ]]; then
+    say "pgdemo runs everything inside containers, and neither Docker nor Podman is installed yet."
     say "The install command for your system is:"
     say ""
     say "  $(install_hint)"
     say ""
-    if [[ $(uname -s) == Linux ]] && ask "Run it now? It will ask for your password." n; then
+    if [[ $(uname -s) == Linux ]] && ask "Install Docker now? It will ask for your password." n; then
       curl -fsSL https://get.docker.com | sh
       sudo usermod -aG docker "$USER" || true
-      use_sg=1
+      engine=docker use_sg=1
     else
-      die "Install Docker, then run pgdemo again."
+      die "Install Docker or Podman, then run pgdemo again."
     fi
   fi
+
+  if [[ $engine == podman ]]; then
+    podman info >/dev/null 2>&1 || die "$(start_hint)"
+    podman compose version >/dev/null 2>&1 \
+      || die "Podman is running, but it needs a compose tool to start the course. Install one with:
+  $(compose_hint)"
+    return 0
+  fi
+
+  [[ -n $use_sg ]] && return 0
   docker info >/dev/null 2>&1 && return 0
 
   # In the docker group, but this shell started before you were added.
@@ -70,11 +126,7 @@ check_docker() {
     die "Your account can't use Docker yet. Run this, then log out and back in:
   sudo usermod -aG docker \$USER"
   fi
-  case $(uname -s) in
-    Darwin) die "Docker is installed but not running. Open Docker from Applications, wait for it to start, then run pgdemo again." ;;
-    *)      die "Docker is installed but not running. Start it with:
-  sudo systemctl start docker" ;;
-  esac
+  die "$(start_hint)"
 }
 
 # The image is rebuilt whenever its sources change, for example after git pull.
@@ -82,7 +134,7 @@ check_docker() {
 registry=ghcr.io/mjensen6/pgdemo
 source_hash() { "$root/scripts/source-hash"; }
 image_ready() {
-  docker_ image inspect pgdemo:latest >/dev/null 2>&1 \
+  engine_ image inspect pgdemo:latest >/dev/null 2>&1 \
     && [[ $(cat "$state/image-hash" 2>/dev/null) == "$(source_hash)" ]]
 }
 
@@ -93,11 +145,11 @@ pull_image() {
   local tag hash
   hash=$(source_hash); tag=$registry:src-$hash
   say "Downloading the course image (about 300 MB, once)..."
-  if ! docker_ pull --quiet "$tag" >/dev/null 2>&1; then
+  if ! engine_ pull --quiet "$tag" >/dev/null 2>&1; then
     say "There's no prebuilt image for this exact code, which is normal if you've changed it. Building it instead."
     return 1
   fi
-  docker_ tag "$tag" pgdemo:latest
+  engine_ tag "$tag" pgdemo:latest
   echo "$hash" > "$state/image-hash"
 }
 
@@ -142,7 +194,7 @@ path_prompt() {
 }
 
 setup() {
-  check_docker
+  check_engine
   image_ready || prepare_image
   start_db
   path_prompt
@@ -156,7 +208,7 @@ override=$root/compose.override.yaml
 connect_port=5439
 
 connect() {
-  check_docker
+  check_engine
   image_ready || setup
   if [[ ${1:-} == off ]]; then
     if [[ -e $override ]]; then
@@ -198,7 +250,7 @@ YAML
 # --- uninstall --------------------------------------------------------------
 
 uninstall() {
-  check_docker
+  check_engine
   say "This removes the pgdemo container, its image, and the saved data,"
   say "including your progress and every lesson's playground."
   say "The files in this folder stay, so ./pgdemo can set everything up again."
@@ -208,7 +260,9 @@ uninstall() {
   fi
   compose down --volumes --rmi all --remove-orphans
   # Images downloaded from the registry are kept under their own names too.
-  docker_ image ls -q "$registry" | sort -u | xargs -r docker_ rmi -f >/dev/null 2>&1 || true
+  local ids; ids=$(engine_ image ls -q "$registry" | sort -u)
+  # One argument per image id.
+  [[ -z $ids ]] || engine_ rmi -f $ids >/dev/null 2>&1 || true
   rm -rf "$state" "$override"
   local link=$HOME/.local/bin/pgdemo
   if [[ -L $link && $(readlink -f "$link") == "$self" ]]; then
@@ -227,27 +281,37 @@ doctor() {
   bad()  { printf '  %s %s\n' "$x" "$1"; shift; local l; for l in "$@"; do say "      $l"; done; problems=$((problems + 1)); }
   say "On this computer"
 
-  if ! command -v docker >/dev/null; then
-    bad "Docker isn't installed." "Install it with: $(install_hint)"
+  pick_engine
+  if [[ -z $engine ]]; then
+    bad "Neither Docker nor Podman is installed." "Install one with: $(install_hint)"
     return 1
   fi
-  good "Docker is installed ($(docker --version | sed 's/^Docker version //; s/,.*//'))"
+  good "$(Engine) is installed ($("$engine" --version | sed 's/^[A-Za-z]* version //; s/,.*//'))"
 
-  if docker info >/dev/null 2>&1; then
-    good "The Docker daemon is running and this account can use it"
-  elif id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx docker && sg docker -c 'docker info' >/dev/null 2>&1; then
+  if engine_ info >/dev/null 2>&1; then
+    good "$(Engine) is running and this account can use it"
+  elif [[ $engine == docker ]] && id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx docker && sg docker -c 'docker info' >/dev/null 2>&1; then
     use_sg=1
     bad "This terminal started before your account joined the docker group." \
         "pgdemo works around it for now. Log out and back in to fix it for good."
-  elif [[ $(docker info 2>&1 >/dev/null) == *"permission denied"* ]]; then
+  elif [[ $engine == docker && $(docker info 2>&1 >/dev/null) == *"permission denied"* ]]; then
     bad "Your account can't use Docker yet." "Run: sudo usermod -aG docker \$USER, then log out and back in."
     return 1
   else
-    bad "The Docker daemon isn't running." "Start it: sudo systemctl start docker (on a Mac, open Docker from Applications)."
+    bad "$(Engine) isn't running." "$(start_hint)"
     return 1
   fi
 
-  if ! docker_ image inspect pgdemo:latest >/dev/null 2>&1; then
+  if [[ $engine == podman ]]; then
+    if podman compose version >/dev/null 2>&1; then
+      good "Podman has a compose tool"
+    else
+      bad "Podman needs a compose tool to start the course." "Install one with: $(compose_hint)"
+      return 1
+    fi
+  fi
+
+  if ! engine_ image inspect pgdemo:latest >/dev/null 2>&1; then
     bad "The course image isn't built yet." "Build it with: pgdemo setup"
     return 1
   elif image_ready; then
@@ -261,7 +325,7 @@ doctor() {
   else
     say "  · The database was stopped, which is normal after q. Starting it to check inside..."
     if ! compose up -d --wait >/dev/null 2>&1; then
-      bad "The course database won't start." "See why with: docker compose logs db"
+      bad "The course database won't start." "See why with: $engine compose logs db"
       return 1
     fi
     good "The course database started"
@@ -318,14 +382,15 @@ case ${1:-} in
     say "Everything's ready. Run pgdemo to start."
     ;;
   stop)
-    check_docker
+    check_engine
     compose stop
     say "The database is stopped. Run pgdemo to pick up where you left off."
     ;;
   help|-h|--help)
     # Help needs no database, so it runs in a throwaway container.
-    if command -v docker >/dev/null && docker_ image inspect pgdemo:latest >/dev/null 2>&1; then
-      docker_ run --rm --network none --entrypoint pgdemo-player pgdemo:latest help "${@:2}"
+    pick_engine
+    if [[ -n $engine ]] && engine_ image inspect pgdemo:latest >/dev/null 2>&1; then
+      engine_ run --rm --network none --entrypoint pgdemo-player pgdemo:latest help "${@:2}"
     else
       sed -n '2,6p' "$self" | sed 's/^# \{0,1\}//'
       say "Run ./pgdemo setup first, then pgdemo help lists every command."
@@ -345,7 +410,7 @@ case ${1:-} in
     player
     ;;
   *)
-    check_docker
+    check_engine
     image_ready || setup
     start_db
     player "$@"
