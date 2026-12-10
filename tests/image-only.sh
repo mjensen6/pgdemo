@@ -5,10 +5,10 @@
 #   podman run -it --rm -v pgdemo:/var/lib/postgresql <image>
 #
 # Uses its own volume, removed at the end. ENGINE=podman runs it on Podman.
-# IMAGE picks the image (default pgdemo:latest, built by the course test).
+# PGDEMO_IMAGE picks the image (default pgdemo:latest, built by the course test).
 set -euo pipefail
 engine=${ENGINE:-docker}
-image=${IMAGE:-pgdemo:latest}
+image=${PGDEMO_IMAGE:-pgdemo:latest}
 vol=pgdemo-image-only-test
 c=pgdemo-image-only-test
 fail() { echo "FAIL: $*" >&2; exit 1; }
