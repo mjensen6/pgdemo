@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# The course image's entrypoint. There are two ways in.
+#
+# From a clone, ./pgdemo runs the image through Compose with `postgres` as
+# the command. That hands straight to Postgres's own entrypoint, with the
+# course's server settings added.
+#
+# Image-only, nothing to clone, for anyone who just runs the image:
+#
+#   podman run -it --rm -v pgdemo:/var/lib/postgresql ghcr.io/mjensen6/pgdemo [command]
+#
+# That starts Postgres in the background, runs the lesson player with the
+# command (none means resume where you left off), then shuts Postgres down
+# cleanly, so progress and playgrounds stay in the pgdemo volume.
+set -euo pipefail
+
+# Server settings the lessons rely on, used by both ways in.
+settings=(
+  -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_squeeze,pgaudit
+  -c cron.database_name=postgres
+  -c cron.use_background_workers=on
+  -c max_worker_processes=32
+  -c summarize_wal=on
+  -c output_plugin_libraries=pgoutput,test_decoding,pg_squeeze
+)
+
+if [[ ${1:-} == postgres ]]; then
+  # Extra arguments, as from the recipes test, replace the course's settings.
+  (( $# == 1 )) && set -- postgres "${settings[@]}"
+  exec docker-entrypoint.sh "$@"
+fi
+
+export POSTGRES_HOST_AUTH_METHOD=${POSTGRES_HOST_AUTH_METHOD:-trust}
+export PGUSER=${PGUSER:-postgres}
+player() {
+  gosu postgres env TERM="${TERM:-xterm-256color}" PGDEMO_LESSONS=/opt/pgdemo/lessons \
+    pgdemo-player "$@"
+}
+
+# Help needs no database.
+case ${1:-} in
+  help|-h|--help) player "$@"; exit ;;
+esac
+
+if [[ -s $PGDATA/PG_VERSION ]]; then
+  echo "Starting the course database..."
+else
+  echo "Setting up the course database. The first time takes about 10 seconds..."
+fi
+log=/tmp/pgdemo-server.log
+docker-entrypoint.sh postgres "${settings[@]}" >"$log" 2>&1 &
+server=$!   # Postgres's entrypoint execs into the server, so this is the postmaster
+
+stop_server() {
+  if kill -0 "$server" 2>/dev/null; then
+    kill -INT "$server"   # fast shutdown: ends sessions, keeps every committed change
+    wait "$server" 2>/dev/null || true
+  fi
+}
+trap stop_server EXIT
+trap 'exit 130' INT TERM HUP   # exiting runs stop_server
+
+# Wait for the real server. During first-time setup Postgres runs a temporary
+# server on its socket only, so asking over TCP waits for the real one.
+for _ in $(seq 120); do
+  pg_isready -q -h 127.0.0.1 && break
+  if ! kill -0 "$server" 2>/dev/null; then
+    cat "$log" >&2
+    echo "The course database didn't start. The messages above say why." >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+pg_isready -q -h 127.0.0.1 || { cat "$log" >&2; echo "The course database took too long to start." >&2; exit 1; }
+
+# Run the player in the background and wait for it, so a stop (podman stop,
+# or the terminal closing) reaches this script at once: it ends the player and
+# shuts Postgres down cleanly. The explicit <&0 keeps the terminal as its input.
+player "$@" <&0 &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || true; exit 130' INT TERM HUP
+rc=0
+wait "$pid" || rc=$?
+if (( rc == 10 )); then   # q in the Lesson pane
+  echo "Your progress is saved. Run the same command again to pick up where you left off."
+  rc=0
+fi
+exit "$rc"

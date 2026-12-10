@@ -58,4 +58,10 @@ COPY --from=lazysql /out/lazysql /usr/local/bin/lazysql
 COPY --from=river /river-demo /usr/local/bin/river-demo
 COPY --from=postgrest /usr/local/bin/postgrest /usr/local/bin/postgrest
 COPY lessons /opt/pgdemo/lessons
+COPY recipes /opt/pgdemo/recipes
+COPY image/pgdemo-start /usr/local/bin/pgdemo-start
 ENV LANG=C.UTF-8 DO_NOT_TRACK=1 LAZYSQL_NO_UPDATE_CHECK=1
+# Run with no command to take the course straight from the image (see
+# image/pgdemo-start). Compose passes `postgres` to run the server instead.
+ENTRYPOINT ["pgdemo-start"]
+CMD []
