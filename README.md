@@ -6,26 +6,37 @@ All you need is Docker or Podman. Everything else, including Postgres, runs insi
 
 ## Start
 
+There are two ways in. Both run the same course from the same image.
+
+### Just take the course (nothing to clone)
+
+```bash
+podman run -it --rm -v pgdemo:/var/lib/postgresql ghcr.io/mjensen6/pgdemo
+```
+
+Use `docker` in place of `podman` if that's what you have. The first run downloads the course image (about 300 MB, once) and opens lesson 1. Run the same command again any time to pick up where you left off. Your progress lives in the `pgdemo` volume.
+
+- **A command:** put it at the end, for example `... ghcr.io/mjensen6/pgdemo list` or `... ghcr.io/mjensen6/pgdemo 5`. Wherever this README says `pgdemo 5`, that's what it means.
+- **Updates:** add `--pull=newer` after `run` to get the newest lessons.
+- **Behind a company registry** (Artifactory, Nexus): use your registry's mirror of `ghcr.io` in place of `ghcr.io`, for example `artifactory.example.com/ghcr/mjensen6/pgdemo`.
+- **Start over:** `podman volume rm pgdemo` deletes your progress and every playground.
+- **Shorter to type:** `alias pgdemo='podman run -it --rm -v pgdemo:/var/lib/postgresql ghcr.io/mjensen6/pgdemo'` in your shell profile, then just `pgdemo`. Optional.
+
+On a Mac, Podman needs its machine once: `brew install podman && podman machine init && podman machine start`.
+
+### Clone it, to edit lessons or the course
+
 ```bash
 git clone https://github.com/mjensen6/pgdemo.git
 cd pgdemo
 ./pgdemo
 ```
 
-The first run checks Docker or Podman, downloads the course image (about 300 MB, once), and opens lesson 1. Run `./pgdemo` again any time to pick up where you left off.
+The first run checks Docker or Podman, downloads the course image (about 300 MB, once), and opens lesson 1. Run `./pgdemo` again any time to pick up where you left off. Lessons and recipes are read from your checkout, so an edit shows up the next time you open the lesson, with no rebuild.
 
 The image is the one CI built and tested from the same code, for x86-64 and ARM, including Apple Silicon. If you change the Dockerfile or the player, `pgdemo` builds the image locally instead, which takes a few minutes. `PGDEMO_BUILD=1 ./pgdemo setup` always builds locally.
 
-### Podman
-
-If Docker isn't running, pgdemo uses Podman. On a Mac:
-
-```bash
-brew install podman docker-compose
-podman machine init && podman machine start
-```
-
-Then `./pgdemo` as above. Podman runs containers inside its machine, which can only see your home folder, so clone pgdemo somewhere under it. To pick an engine when you have both, set `PGDEMO_ENGINE=podman` or `PGDEMO_ENGINE=docker`. `pgdemo doctor` says which one it's using.
+If Docker isn't running, `./pgdemo` uses Podman. With Podman it also needs a compose tool (`brew install docker-compose` on a Mac), and the clone has to be under your home folder, because Podman's machine can't see files outside it. To pick an engine when you have both, set `PGDEMO_ENGINE=podman` or `PGDEMO_ENGINE=docker`. `pgdemo doctor` says which one it's using.
 
 Tested on Linux with Docker and Podman. If you try it on macOS or anywhere else, please open an issue and say how it went.
 

@@ -11,20 +11,9 @@ services:
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
       PGUSER: postgres
-    command:
-      - postgres
-      - -c
-      - shared_preload_libraries=pg_stat_statements,pg_cron,pg_squeeze,pgaudit
-      - -c
-      - cron.database_name=postgres
-      - -c
-      - cron.use_background_workers=on
-      - -c
-      - max_worker_processes=32
-      - -c
-      - summarize_wal=on
-      - -c
-      - output_plugin_libraries=pgoutput,test_decoding,pg_squeeze
+    # The image's entrypoint adds the server settings the lessons rely on
+    # (see image/pgdemo-start).
+    command: [postgres]
     volumes:
       # The whole server lives here, so playgrounds and progress survive restarts.
       - pgdata:/var/lib/postgresql

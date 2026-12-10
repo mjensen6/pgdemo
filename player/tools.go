@@ -217,7 +217,7 @@ func doctor(c *Course) error {
 	}
 	if len(missingPre) > 0 {
 		d.bad("The server didn't load "+strings.Join(missingPre, ", ")+", which some lessons need.",
-			"compose.yaml sets this. If you changed it, put it back, then run: pgdemo stop, then pgdemo")
+			"The image sets this in image/pgdemo-start. If you changed it, put it back, then run: pgdemo stop, then pgdemo")
 	} else {
 		d.ok("Server settings are in place")
 	}
